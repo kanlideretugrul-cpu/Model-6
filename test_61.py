@@ -10,7 +10,7 @@ class SingleGrade(unittest.TestCase):
     def test_votes(self):
         for votes,g in [('BBD','D'),('BCC','C'),('BAB','C')]:
             self.assertEqual(assess('B',[d('rebar_buckling',.296)],None,no,no,votes=votes)['nihai_sinif'],g)
-        self.assertEqual(assess('O',[],None,lambda:None,lambda:dict(segment_catlak_adayi=True),votes='OOOBBA')['nihai_sinif'],'B')
+        self.assertEqual(assess('O',[],None,lambda:None,lambda:dict(segment_catlak_adayi=True,sdnet_catlak_adayi=True),votes='OOOBBA')['nihai_sinif'],'B')
     def test_reject(self):
         x='DEGERLENDIRILEMEZ'
         self.assertIsNone(assess(x,[],None,no,no,votes=[x]*6)['nihai_sinif'])

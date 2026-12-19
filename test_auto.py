@@ -28,4 +28,4 @@ class TestFlow(unittest.TestCase):
         self.assertEqual('A',assess('A',[],None,lambda:card(.36,.51),no)['nihai_sinif'])
         self.assertEqual('A',assess('B',[],None,lambda:card(.3,.31),no)['nihai_sinif'])
     def test_no_scale(self):
-        self.assertEqual('A',assess('O',[],None,lambda:None,lambda:dict(segment_catlak_adayi=True))['nihai_sinif'])
+        self.assertEqual('O',assess('O',[],None,lambda:None,lambda:dict(segment_catlak_adayi=True))['nihai_sinif'])

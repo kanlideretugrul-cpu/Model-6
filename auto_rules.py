@@ -27,24 +27,39 @@ def assess(raw,rows,width,card,pixel,*,votes=()):
         grade='C' if 'rebar_buckling_mild' in labels or raw=='C' else pick('CD','C')
         return done(grade,'Donatı burkulması adayı. Çatlak analizi atlandı. Burkulma şiddetini sahada doğrulayın.','YOLO ve görsel oylar',True)
     if raw not in ('O','A','B','C','D'):
-        if not labels and width is None and not pick('OABCD',None):
-            return done(None,'Görsel model yapısal sınıfları reddetti. Sıva ve beton ayrımını sahada doğrulayın.','MRDenseNet')
+        if width is None and not (strong & DAMAGE_B):
+            return done(None,'Görsel çoğunluk yapısal sınıf önermedi. Sıva olasılığını ve varsa YOLO bulgularını sahada doğrulayın.','MRDenseNet')
         raw=pick('ABCD' if labels else 'OABCD','A')
+    # A weak cover-only finding must not independently lift a lower grade.
+    # Exposed steel remains a structural candidate even at a low score.
+    steel='exposed_rebar' in labels
+    floor_b=steel or bool(strong & DAMAGE_B)
     if width is not None:
         g=band(width)
         if not g:raise ValueError('Genişliği pozitif girin veya boş bırakın.')
         out['kullanilan_mm']=width
-        if g=='A' and strong & DAMAGE_B:
+        if g=='A' and floor_b:
             return done('B','Beton veya donatı hasarı adayı ölçümün üzerinde. Bulguyu doğrulayın.','YOLO ve manuel ölçüm',True)
         return done(g,'Girilen çatlak genişliği esas alındı.'+(' Görsel tahmin daha ağır. Ek hasarı kontrol edin.' if 'OABCD'.index(raw)>'OABCD'.index(g) else ''),'Manuel ölçüm', 'OABCD'.index(raw)>'OABCD'.index(g) or bool(labels & DAMAGE_B))
     if labels & DAMAGE_B:
-        if not strong & DAMAGE_B:
-            return done('C' if raw=='C' else 'B','Düşük skorlu kabuk betonu veya donatı hasarı adayı. Çatlak analizi atlandı.','YOLO',True)
+        if not floor_b:
+            return done(raw,'Düşük skorlu kabuk hasarı adayı var. Görsel tahmin korundu. Adayı yerinde kontrol edin.','MRDenseNet ve YOLO',True)
         return done('C' if raw=='C' else 'B','Kabuk betonu veya donatı hasarı adayı var. Otomatik çatlak ölçümü atlandı.','YOLO ve MRDenseNet',True)
+    def check_o(detail,reason):
+        # A pixel, patch or weak box alone is not sufficient evidence.
+        sd=bool(detail.get('sdnet_catlak_adayi'))
+        seg=bool(detail.get('segment_catlak_adayi'))
+        grade=pick('AB',None)
+        corroborated=sd and seg and (grade is not None or 'concrete_crack' in strong)
+        if corroborated:
+            return done(grade or 'A', reason+' İki çatlak modülü ve ek görsel bulgu çatlak yönünde. Genişliği yerinde ölçün.',
+                        'SDNET, DeepCrack ve görsel destek',True)
+        return done('O',reason+' Çatlak adayı görsel O tahminiyle çelişiyor. O tahmini hasarsızlığı kanıtlamaz. Yerinde kontrol edin.',
+                    'MRDenseNet ve çatlak kontrolü',True)
     def fallback(reason):
         signal=bool('concrete_crack' in labels or c.get('segment_catlak_adayi') or c.get('sdnet_catlak_adayi') or band(c.get('kart_tahmin_mm')))
         if raw=='O' and signal:
-            return done(pick('AB','A'),reason+' Çatlak adayı nedeniyle geçici sınıf önerildi.','Çatlak adayı ve görsel oylar',True)
+            return check_o(c,reason)
         return done(raw,reason+' Görsel tahmin korundu.','MRDenseNet',True)
     try:
         c=card()
@@ -72,5 +87,5 @@ def assess(raw,rows,width,card,pixel,*,votes=()):
     p=pixel()
     out.update(_detail=p,catlak_analizi='Piksel')
     if raw=='O' and (p['segment_catlak_adayi'] or p['sdnet_catlak_adayi'] or 'concrete_crack' in labels):
-        return done(pick('AB','A'),'Çatlak adayı görüldü. Ölçek yok. Sınıfı fiziksel ölçümle doğrulayın.','Çatlak adayı ve görsel oylar',True)
+        return check_o(p,'Ölçek yok.')
     return done(raw,'Kullanılabilir ölçek yok. Yalnız görsel model tahmini.','MRDenseNet',True)
