@@ -4,23 +4,32 @@ from decision_r2 import band,card_check
 DAMAGE_D={'core_crushing','rebar_fracture','permanent_axial_shortening','permanent_shear_deformation'}
 DAMAGE_B={'exposed_rebar','cover_crushing','cover_spalling'}
 
-def assess(raw,rows,width,card,pixel):
+def assess(raw,rows,width,card,pixel,*,votes=()):
+    def pick(allowed,default):
+        # Same validation order as majority() for tied votes.
+        valid=[v for v in votes if v in allowed]
+        return max(valid,key=valid.count) if valid else default
+    original=raw
     labels={d['class'] for d in rows}
     out=dict(ham_tahmin=raw,girilen_mm=width,catlak_analizi='Atlandı',kullanilan_mm=None)
     def done(g,reason,source,review=False):
-        out.update(nihai_sinif=g,gerekce=reason,kaynak=source,kontrol=review or g is None)
+        out.update(nihai_sinif=g,gerekce=reason,kaynak=source,kontrol=review or g is None or original!=raw)
         return out
-    if raw not in ('O','A','B','C','D'):
-        return done(None,'Görüntü değerlendirilemedi. Yeni fotoğraf gerekli.','Görüntü')
+    severe=DAMAGE_D|{'rebar_buckling_severe'}
     strong={d['class'] for d in rows if d['confidence']>=.50}
-    if raw=='D' or strong & DAMAGE_D or 'rebar_buckling_severe' in strong:
-        return done('D','Ağır hasar adayı. Çatlak ölçümü atlandı. Sahada doğrulayın.','YOLO' if strong & (DAMAGE_D|{'rebar_buckling_severe'}) else 'MRDenseNet')
-    if labels & DAMAGE_D or 'rebar_buckling_severe' in labels:
-        return done(None,'Ağır hasar şüphesi. Düşük skorlu tespit nedeniyle çatlak analizi durdu.','YOLO')
-    if 'rebar_buckling_mild' in strong or ('rebar_buckling' in labels and raw=='C'):
-        return done('C','Burkulma adayı. Çatlak analizi atlandı. Burkulma şiddeti sahada doğrulanmalı.','Yapısal bulgu ve görsel tahmin',True)
+    if labels & severe:
+        weak=not bool(strong & severe)
+        reason=('Düşük skorlu ağır hasar adayı. ' if weak else 'Ağır hasar adayı. ')
+        return done('D',reason+'Çatlak analizi atlandı. Sahada doğrulayın.','YOLO',True)
+    if raw=='D':
+        return done('D','Görsel model ağır hasar öngörüyor. Çatlak analizi atlandı.','MRDenseNet',True)
     if labels & {'rebar_buckling','rebar_buckling_mild'}:
-        return done(None,'Donatı burkulması adayı var. Şiddeti fotoğraftan belirlenemedi. Çatlak analizi atlandı.','YOLO')
+        grade='C' if 'rebar_buckling_mild' in labels or raw=='C' else pick('CD','C')
+        return done(grade,'Donatı burkulması adayı. Çatlak analizi atlandı. Burkulma şiddetini sahada doğrulayın.','YOLO ve görsel oylar',True)
+    if raw not in ('O','A','B','C','D'):
+        if not labels and width is None and not pick('OABCD',None):
+            return done(None,'Görsel model yapısal sınıfları reddetti. Sıva ve beton ayrımını sahada doğrulayın.','MRDenseNet')
+        raw=pick('ABCD' if labels else 'OABCD','A')
     if width is not None:
         g=band(width)
         if not g:raise ValueError('Genişliği pozitif girin veya boş bırakın.')
@@ -30,8 +39,13 @@ def assess(raw,rows,width,card,pixel):
         return done(g,'Girilen çatlak genişliği esas alındı.'+(' Görsel tahmin daha ağır. Ek hasarı kontrol edin.' if 'OABCD'.index(raw)>'OABCD'.index(g) else ''),'Manuel ölçüm', 'OABCD'.index(raw)>'OABCD'.index(g) or bool(labels & DAMAGE_B))
     if labels & DAMAGE_B:
         if not strong & DAMAGE_B:
-            return done(None,'Ek hasar şüphesi var. Tek çatlak varsayımıyla ölçüm yapılmadı.','YOLO')
+            return done('C' if raw=='C' else 'B','Düşük skorlu kabuk betonu veya donatı hasarı adayı. Çatlak analizi atlandı.','YOLO',True)
         return done('C' if raw=='C' else 'B','Kabuk betonu veya donatı hasarı adayı var. Otomatik çatlak ölçümü atlandı.','YOLO ve MRDenseNet',True)
+    def fallback(reason):
+        signal=bool('concrete_crack' in labels or c.get('segment_catlak_adayi') or c.get('sdnet_catlak_adayi') or band(c.get('kart_tahmin_mm')))
+        if raw=='O' and signal:
+            return done(pick('AB','A'),reason+' Çatlak adayı nedeniyle geçici sınıf önerildi.','Çatlak adayı ve görsel oylar',True)
+        return done(raw,reason+' Görsel tahmin korundu.','MRDenseNet',True)
     try:
         c=card()
     except ValueError as exc:
@@ -44,19 +58,19 @@ def assess(raw,rows,width,card,pixel):
                        tarama_payi_mm=c.get("tarama_payi_mm"),sinir_yakin=c.get("sinir_yakin"))
             w=c.get("kart_tahmin_mm")
             if not c.get("olcum_adayi_uygun") or not band(w):
-                return done(None,"Yeterli sayıda güvenilir kesit bulunamadı. Daha yakın çekin veya ölçüm girin.","ArUco")
+                return fallback("Ölçüm için yeterli kesit yok. Daha yakın çekin veya ölçüm girin.")
             if c.get("sinir_yakin",True):
-                return done(None,"Ölçüm sınıf sınırına yakın. Çatlakölçer ile doğrulayıp genişliği girin.","ArUco")
+                return fallback("Ölçüm sınıf sınırına yakın. Genişliği doğrulayın.")
         else:
             w=card_check(c)
         if w:
             out['kullanilan_mm']=w
             if raw==band(w):
                 return done(raw,'Ölçüm kalite kontrolünü geçti. MRDenseNet aynı sınıfı önerdi.','ArUco ve MRDenseNet')
-            return done(None,f'Kart ölçümü {band(w)}, görsel model {raw} öneriyor. Fiziksel genişliği girin.','Ölçüm uyuşmazlığı')
-        return done(None,'Kart ölçümü yetersiz veya iki ölçüm uyuşmuyor. Fiziksel genişliği girin.','ArUco')
+            return done('C' if raw=='C' else band(w),'Kart ölçümü ve görsel tahmin uyuşmuyor. Genişliği sahada doğrulayın.','ArUco ve görsel kontrol',True)
+        return fallback('Kart ölçümleri tutarsız. Genişliği doğrulayın.')
     p=pixel()
     out.update(_detail=p,catlak_analizi='Piksel')
     if raw=='O' and (p['segment_catlak_adayi'] or p['sdnet_catlak_adayi'] or 'concrete_crack' in labels):
-        return done(None,'Çatlak adayı görüldü. Ölçek bulunamadı. Kartlı fotoğraf veya ölçülmüş genişlik gerekli.','Piksel')
+        return done(pick('AB','A'),'Çatlak adayı görüldü. Ölçek yok. Sınıfı fiziksel ölçümle doğrulayın.','Çatlak adayı ve görsel oylar',True)
     return done(raw,'Kullanılabilir ölçek yok. Yalnız görsel model tahmini.','MRDenseNet',True)

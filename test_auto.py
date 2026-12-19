@@ -17,7 +17,7 @@ class TestFlow(unittest.TestCase):
         for tag in ['core_crushing','rebar_fracture']:
             self.assertEqual(assess('A',[d(tag)],.3,no,no)['nihai_sinif'],'D')
     def test_buckling(self):
-        for visual,g in [('D','D'),('C','C'),('B',None),('O',None)]:
+        for visual,g in [('D','D'),('C','C'),('B','C'),('O','C')]:
             self.assertEqual(assess(visual,[d('rebar_buckling',.296)],None,no,no)['nihai_sinif'],g)
     def test_exposure(self):
         self.assertEqual(assess('A',[d('exposed_rebar')],.3,no,no)['nihai_sinif'],'B')
@@ -25,7 +25,7 @@ class TestFlow(unittest.TestCase):
         self.assertEqual(assess('A',[],None,lambda:card(.3,.32),no)['nihai_sinif'],'A')
         self.assertEqual(assess('B',[],None,lambda:card(.7,.72),no)['nihai_sinif'],'B')
     def test_inconsistent(self):
-        self.assertIsNone(assess('A',[],None,lambda:card(.36,.51),no)['nihai_sinif'])
-        self.assertIsNone(assess('B',[],None,lambda:card(.3,.31),no)['nihai_sinif'])
+        self.assertEqual('A',assess('A',[],None,lambda:card(.36,.51),no)['nihai_sinif'])
+        self.assertEqual('A',assess('B',[],None,lambda:card(.3,.31),no)['nihai_sinif'])
     def test_no_scale(self):
-        self.assertIsNone(assess('O',[],None,lambda:None,lambda:dict(segment_catlak_adayi=True))['nihai_sinif'])
+        self.assertEqual('A',assess('O',[],None,lambda:None,lambda:dict(segment_catlak_adayi=True))['nihai_sinif'])

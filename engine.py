@@ -6,7 +6,7 @@ from PIL import Image, ImageOps
 import joblib
 import torch
 from ce491_width_fusion import combine
-from ce491_yol1 import BACKBONES, GRADES, REJECT, backbone, image_tensor, predict_features, decision, predict_types, norm, sha_file
+from ce491_yol1 import BACKBONES, GRADES, REJECT, backbone, image_tensor, candidate_predict, majority, decision, predict_types, norm, sha_file
 
 ROOT = Path(__file__).resolve().parent
 MODEL = ROOT / 'model'
@@ -84,13 +84,16 @@ class Engine:
         with self.lock, torch.inference_mode():
             t=image_tensor(io.BytesIO(data),self.payload['config']['image_size']).unsqueeze(0)
             features={name: net(t).cpu().numpy().astype(np.float32) for name,net in self.networks.items()}
-            pred, agreement=predict_features(self.payload,features)
+            members=self.payload["selection"]["members"]
+            predictions=[candidate_predict(self.payload["models"][cid],features,None) for cid in members]
+            pred, agreement=majority(predictions,len(self.payload["labels"]))
+            votes=[self.payload["labels"][int(v[0])] for v in predictions]
             raw=self.payload['labels'][int(pred[0])]
             w=[np.nan if width is None else width]
             adjusted=str(combine([raw],features,w,self.bundle,self.bundle['selected'])[0])
             learned=str(combine([raw],features,w,self.bundle,'fusion_w3_C0.1')[0])
         _,floor=hybrid_grade(raw,width)
-        result=dict(ham_tahmin=raw,uygulama_tahmini=adjusted,ogrenilmis_tahmin=learned,catlak_genisligi_mm=width,genislik_alt_sinifi=floor,uye_oy_orani=float(agreement[0]),durum='degerlendirilemez' if raw==REJECT else 'arastirma_tahmini')
+        result=dict(oylar=votes,ham_tahmin=raw,uygulama_tahmini=adjusted,ogrenilmis_tahmin=learned,catlak_genisligi_mm=width,genislik_alt_sinifi=floor,uye_oy_orani=float(agreement[0]),durum='degerlendirilemez' if raw==REJECT else 'arastirma_tahmini')
         if include_mobile:
             result['_mobile']=features['MobileNetV2'][0]
         return result

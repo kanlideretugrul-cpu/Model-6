@@ -57,7 +57,7 @@ def analyze(data,width,visuals=True):
     base=get_engine().predict(data,None,include_mobile=True)
     result=assess(base['ham_tahmin'],rows,width,
         lambda:analyze_card(get_cracks(),data,'Sağ'),
-        lambda:get_cracks().analyze(data,None,visuals=visuals))
+        lambda:get_cracks().analyze(data,None,visuals=visuals), votes=base["oylar"])
     result.update(advise(result,rows,lambda:estimate(base['_mobile'])))
     result.update(model3_tahmin=result['nihai_sinif'],yolo_bulgular=', '.join(
         f"{DAMAGE.get(d['class'],d['class'])} %{100*d['confidence']:.1f}" for d in rows))
@@ -74,9 +74,9 @@ def result_table(rows):
     structural=d[d.gercek.isin(['O','A','B','C','D'])].copy()
     valid=structural[structural.model3_tahmin.notna()] if 'model3_tahmin' in structural else structural.iloc[0:0]
     correct=int(valid.gercek.eq(valid.model3_tahmin).sum()) if len(valid) else 0
-    st.subheader('Model 6 — genel başarı oranı')
+    st.subheader('Model 6.1 — genel başarı oranı')
     if len(structural):
-        result_card('Model 6 · genel başarı oranı',f'%{100*correct/len(structural):.2f}',None,f'{correct} / {len(structural)} doğru tahmin')
+        result_card('Model 6.1 · genel başarı oranı',f'%{100*correct/len(structural):.2f}',None,f'{correct} / {len(structural)} doğru tahmin')
         a,b,c=st.columns(3)
         a.metric('Test fotoğrafı',len(structural))
         b.metric('Doğru tahmin',correct)
@@ -97,7 +97,7 @@ def result_table(rows):
             confusion_heatmap(matrix)
             st.dataframe(matrix)
         st.dataframe(d.drop(columns='image_hash'),hide_index=True)
-    st.download_button('Test sonuçlarını indir (CSV)',csv_bytes(d),'CE491_Model6_test.csv','text/csv',key='download_results')
+    st.download_button('Test sonuçlarını indir (CSV)',csv_bytes(d),'CE491_Model6_1_test.csv','text/csv',key='download_results')
 
 
 def yes(v):
@@ -147,7 +147,7 @@ def show_original_reports():
                 else:st.warning('Matris dosyası bulunamadı; test sayfası çalışmaya devam eder.')
                 st.json(m)
         except (OSError,ValueError) as e:st.warning(f'Rapor okunamadı: {e}')
-    st.info('Birleşik Model 6 için önceden ölçülmüş hasar sınıflandırma doğruluğu yoktur. Yukarıdaki raporlar ayrı görevleri gösterir.')
+    st.info('Birleşik Model 6.1 için önceden ölçülmüş hasar sınıflandırma doğruluğu yoktur. Yukarıdaki raporlar ayrı görevleri gösterir.')
 def show_cracks(c):
     if not c:return
     a,b=st.columns(2)
@@ -169,7 +169,7 @@ def show_cracks(c):
     if c['otomatik_aday_mm'] is None:st.info('Otomatik genişlik sınıf kontrolüne uygun bulunmadı: ölçek, çözünürlük, maske veya örnek sayısı yetersiz olabilir.')
     else:st.caption('Maksimum maske genişliği deneysel adaydır; sıva çatlağı, birleşimler veya maske hataları sonucu büyütebilir. Fiziksel ölçümle doğrulanmalıdır.')
 
-st.sidebar.markdown('''<div class="ce-brand"><strong style="font-size:1.42rem;letter-spacing:-.025em;line-height:1.25">C491 / Hasar tespiti</strong><small>MODEL 6 · ARAŞTIRMA PROTOTİPİ</small></div>''',unsafe_allow_html=True)
+st.sidebar.markdown('''<div class="ce-brand"><strong style="font-size:1.42rem;letter-spacing:-.025em;line-height:1.25">C491 / Hasar tespiti</strong><small>MODEL 6.1 · ARAŞTIRMA PROTOTİPİ</small></div>''',unsafe_allow_html=True)
 st.sidebar.caption('Deprem sonrası hasar değerlendirme')
 DEPOT_READY=storage.gate()
 # Sidebar navigation: native buttons, with session-persistent selection.
@@ -265,7 +265,8 @@ if page.startswith('1'):
         _,_,h,r=result
         g=r['nihai_sinif']
         step_label("02","Hasar analizi")
-        result_card("Model 6 · araştırma tahmini",("Görsel tahmin • "+str(g) if r["kaynak"]=="MRDenseNet" and g else NAMES[g] if g else "Ölçüm veya inceleme gerekli"),g,r["gerekce"])
+        title=f"Hasar Sınıfı: {g}" if g else "Sıva çatlağı olasılığı"
+        result_card("Model 6.1 · ön tahmin" if r["kontrol"] else "Model 6.1 · araştırma tahmini",title,g,r["gerekce"])
         st.caption(f"Karar kaynağı • {r['kaynak']}   |   Çatlak analizi • {r['catlak_analizi']}")
         status=r["model5_durum"]
         if status=="uyumlu":
@@ -292,20 +293,20 @@ if page.startswith('1'):
                     st.caption(f"{r['kesit_sayisi']} kesit • En geniş bölgede beş komşu kesitin medyanı. Turkuaz halka ölçüm yerini gösterir.")
             with st.expander("Çatlak maskesi ve ölçümler",expanded=not g):show_cracks(c)
         export={k:v for k,v in r.items() if not k.startswith("_")}
-        export.update(foto_id=img.name,model_version="Model6")
+        export.update(foto_id=img.name,model_version="Model6_1")
         if g and r["kontrol"]:
             st.warning("Bu ön tahmin için saha kontrolü gerekli. Otomatik kayıt kapalı.")
         if DEPOT_READY and g and not r["kontrol"]:
             export["allowed_grades"]=list("OABCD"["OABCD".index(g):])
             record_element(img.getvalue(),img.name,h,export,"record_"+token+g+str(w))
-        st.download_button("Analizi indir (CSV)",csv_bytes(pd.DataFrame([export])),"CE491_R3.csv","text/csv")
+        st.download_button("Analizi indir (CSV)",csv_bytes(pd.DataFrame([export])),"CE491_Model6_1.csv","text/csv")
 elif page.startswith('3'):
     if DEPOT_READY:
         try:show_building()
         except Exception as e:st.error(str(e))
     else:st.info('Bina kayıtları için ortak depo yapılandırması gerekir.')
 else:
-    st.caption('Başarı oranı Model 6 otomatik adayının O/A/B/C/D test sonuçlarından hesaplanır. Belirsiz sonuçlar doğru sayılmaz. Eleman sayfası ile aynı karar sırası kullanılır.')
+    st.caption('Başarı oranı Model 6.1 otomatik adayının O/A/B/C/D test sonuçlarından hesaplanır. Belirsiz sonuçlar doğru sayılmaz. Eleman sayfası ile aynı karar sırası kullanılır.')
     with st.expander('Özgün eğitim raporları — farklı görevler'):
         show_original_reports()
         st.write('YOLO11s 640 validation: mAP50 %25,70; mAP50–95 %13,70. Bunlar hasar sınıflandırma doğruluğu değildir.')
@@ -326,7 +327,7 @@ else:
             except Exception as e:st.error(str(e))
     else:
         fields=['foto_id','hasar_sinifi','catlak_genisligi_mm']
-        st.download_button('Etiket şablonu (CSV)',csv_bytes(pd.DataFrame(columns=fields)),'CE491_Model6_etiket_sablonu.csv','text/csv')
+        st.download_button('Etiket şablonu (CSV)',csv_bytes(pd.DataFrame(columns=fields)),'CE491_Model6_1_etiket_sablonu.csv','text/csv')
         st.caption('İlk iki sütun zorunlu. Genişlik boşsa ArUco otomatik aranır. Manuel ölçümlerin yapısal beton çatlağına ait olduğundan emin ol.')
         table=st.file_uploader('Gerçek sınıflar (Excel veya CSV)',type=['xlsx','csv'],key=f'table_{tid}')
         uploads=st.file_uploader('Test fotoğrafları (tek ZIP veya çoklu fotoğraf)',type=['zip','jpg','jpeg','png','webp','bmp','tiff','tif'],accept_multiple_files=True,key=f'batch_{tid}')
@@ -365,4 +366,4 @@ else:
     result_table(rows)
     if errors:
         with st.expander(f'Atlanan kayıtlar / hatalar ({len(errors)})'):
-            err=pd.DataFrame({'aciklama':errors});st.dataframe(err,hide_index=True);st.download_button('Hata listesini indir',csv_bytes(err),'CE491_Model6_test_hatalari.csv','text/csv')
+            err=pd.DataFrame({'aciklama':errors});st.dataframe(err,hide_index=True);st.download_button('Hata listesini indir',csv_bytes(err),'CE491_Model6_1_test_hatalari.csv','text/csv')

@@ -27,6 +27,6 @@ class ProfileTests(unittest.TestCase):
             return assess(raw,[],None,lambda:dict(yontem='subpixel',kart_tahmin_mm=w,
                 olcum_adayi_uygun=True,sinir_yakin=flag),None)['nihai_sinif']
         self.assertEqual(check(.32,False,'A'),'A')
-        self.assertIsNone(check(.52,True,'B'))
-        self.assertIsNone(check(3.02,True,'C'))
-        self.assertIsNone(check(.32,False,'B'))
+        self.assertEqual('B',check(.52,True,'B'))
+        self.assertEqual('C',check(3.02,True,'C'))
+        self.assertEqual('A',check(.32,False,'B'))
