@@ -68,7 +68,7 @@ def analyze(data,width,visuals=True):
 
 def result_table(rows):
     if not rows:
-        st.info('Henüz test sonucu yok. Tekli veya toplu bir test başlatınca başarı oranı burada görünecek.')
+        st.info('Yeni testlerin sonuçları burada ayrı gösterilir. Üstteki geliştirme sonucu sabit kalır.')
         return
     d=pd.DataFrame(rows)
     structural=d[d.gercek.isin(['O','A','B','C','D'])].copy()
@@ -78,9 +78,9 @@ def result_table(rows):
             st.caption(f"Sıva / kapsam dışı referanslar • {plaster.model3_tahmin.isna().sum()} / {len(plaster)} örneğe yapısal sınıf atanmadı.")
     valid=structural[structural.model3_tahmin.notna()] if 'model3_tahmin' in structural else structural.iloc[0:0]
     correct=int(valid.gercek.eq(valid.model3_tahmin).sum()) if len(valid) else 0
-    st.subheader('Model 6.2 — genel başarı oranı')
+    st.subheader('Bu oturumun test sonuçları')
     if len(structural):
-        result_card('Model 6.2 · genel başarı oranı',f'%{100*correct/len(structural):.2f}',None,f'{correct} / {len(structural)} doğru tahmin')
+        result_card('Model 6.2 · Oturum doğruluğu',f'%{100*correct/len(structural):.2f}',None,f'{correct} / {len(structural)} doğru tahmin')
         a,b,c=st.columns(3)
         a.metric('Test fotoğrafı',len(structural))
         b.metric('Doğru tahmin',correct)
@@ -135,6 +135,27 @@ def zip_images(data):
             yield i.filename,z.read(i)
 
 
+def show_reference_score():
+    # Model 6.2, sabit geliştirme kümesi. Satırlar gerçek etiket, sütunlar nihai tahmin.
+    grades = list("OABCD")
+    matrix = pd.DataFrame([[13, 0, 1, 0, 0], [0, 19, 0, 0, 0], [0, 0, 17, 2, 4], [0, 1, 1, 17, 4], [0, 0, 0, 1, 19]], index=grades, columns=grades)
+    total = int(matrix.to_numpy().sum())
+    hits = int(np.trace(matrix.to_numpy()))
+    score = f"%{100 * hits / total:.2f}".replace(".", ",")
+    result_card("Model 6.2 · Genel eleman sınıflandırma doğruluğu", score, None,
+                f"Geliştirme kümesi · {total} fotoğrafta {hits} doğru, {total-hits} yanlış · Varsa manuel çatlak genişliğiyle")
+    st.caption("Bu sonuç sabit bir iç değerlendirmeye aittir. Bazı fotoğraflar YOLO eğitiminde de kullanıldı. Bağımsız saha doğruluğu ölçülmedi.")
+    with st.expander("Hesaplama ve sınıf dağılımı"):
+        st.write(f"Doğruluk = {hits} doğru tahmin / {total} yapısal fotoğraf × 100 = {score}. Her fotoğraf bir kez sayıldı.")
+        st.write("113 fotoğrafın 14’ü sıva çatlağı olduğu için kapsam dışında kaldı. 45 fotoğrafta kayıtlı çatlak genişliği sağlandı. Kalan 54 fotoğraf yalnızca görüntüyle değerlendirildi.")
+        st.caption("Karşılaştırma için aynı 99 fotoğrafın tamamında manuel genişlik boş bırakıldığında 74 tahmin doğruydu (%74,75).")
+        table = matrix.copy()
+        table["Doğru"] = np.diag(matrix)
+        table["Toplam"] = matrix.sum(axis=1)
+        st.markdown("**Satırlar gerçek sınıfı, O–D sütunları modelin tahminini gösterir.**")
+        st.dataframe(table.rename_axis("Gerçek"), use_container_width=True)
+        st.download_button("Sınıf tablosunu indir (CSV)",csv_bytes(table.rename_axis("Gerçek").reset_index()),"CE491_62_sinif_tablosu.csv","text/csv",key="ref62_csv")
+
 def show_original_reports():
     st.subheader('Eğitim raporları — farklı görevler')
     for folder,name,metrics in [
@@ -152,7 +173,7 @@ def show_original_reports():
                 else:st.warning('Matris dosyası bulunamadı; test sayfası çalışmaya devam eder.')
                 st.json(m)
         except (OSError,ValueError) as e:st.warning(f'Rapor okunamadı: {e}')
-    st.info('Birleşik Model 6.2 için önceden ölçülmüş hasar sınıflandırma doğruluğu yoktur. Yukarıdaki raporlar ayrı görevleri gösterir.')
+    st.info('Her modül farklı bir görevi ölçer. Genel doğruluk, eleman başına verilen son sınıfın gerçek etiketle karşılaştırılmasından hesaplanır.')
 def show_cracks(c):
     if not c:return
     a,b=st.columns(2)
@@ -313,7 +334,7 @@ elif page.startswith('3'):
         except Exception as e:st.error(str(e))
     else:st.info('Bina kayıtları için ortak depo yapılandırması gerekir.')
 else:
-    st.caption('Başarı oranı Model 6.2 otomatik adayının O/A/B/C/D test sonuçlarından hesaplanır. Belirsiz sonuçlar doğru sayılmaz. Eleman sayfası ile aynı karar sırası kullanılır.')
+    show_reference_score()
     with st.expander('Özgün eğitim raporları — farklı görevler'):
         show_original_reports()
         st.write('YOLO11s 640 validation: mAP50 %25,70; mAP50–95 %13,70. Bunlar hasar sınıflandırma doğruluğu değildir.')
