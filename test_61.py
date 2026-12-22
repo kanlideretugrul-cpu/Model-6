@@ -8,7 +8,7 @@ class SingleGrade(unittest.TestCase):
                 r=assess(raw,[d('core_crushing',.331)],w,no,no)
                 self.assertEqual((r['nihai_sinif'],r['kontrol'],r['catlak_analizi']),('D',True,'Atlandı'))
     def test_votes(self):
-        for votes,g in [('BBD','D'),('BCC','C'),('BAB','C')]:
+        for votes,g in [('BBD','C'),('BCC','C'),('BAB','C')]:
             self.assertEqual(assess('B',[d('rebar_buckling',.296)],None,no,no,votes=votes)['nihai_sinif'],g)
         self.assertEqual(assess('O',[],None,lambda:None,lambda:dict(segment_catlak_adayi=True,sdnet_catlak_adayi=True),votes='OOOBBA')['nihai_sinif'],'B')
     def test_reject(self):

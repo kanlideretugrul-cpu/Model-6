@@ -17,7 +17,7 @@ class EvidenceTests(unittest.TestCase):
     def test_cover(self):
         for raw in 'OABC':
             r=assess(raw,[d('cover_spalling',.27)],None,no,no)
-            self.assertEqual(r['nihai_sinif'],raw)
+            self.assertEqual(r['nihai_sinif'],'B')
             self.assertTrue(r['kontrol'])
         self.assertEqual(assess('O',[d('cover_spalling',.5)],None,no,no)['nihai_sinif'],'B')
     def test_exposure(self):
@@ -25,8 +25,8 @@ class EvidenceTests(unittest.TestCase):
             self.assertEqual(assess('A',[d('exposed_rebar',.28)],w,no,no)['nihai_sinif'],'B')
     def test_reject_votes(self):
         x='DEGERLENDIRILEMEZ'
-        for rows in ([],[d('cover_crushing',.32)]):
-            self.assertIsNone(assess(x,rows,None,no,no,votes=[x,'B',x])['nihai_sinif'])
+        self.assertIsNone(assess(x,[],None,no,no,votes=[x,'B',x])['nihai_sinif'])
+        self.assertEqual(assess(x,[d('cover_crushing',.32)],None,no,no,votes=[x,'B',x])['nihai_sinif'],'B')
     def test_unreliable_card(self):
         r=assess('O',[],None,lambda:dict(yontem='subpixel',kart_tahmin_mm=.5,olcum_adayi_uygun=True,sinir_yakin=True),no)
         self.assertEqual(r['nihai_sinif'],'O')

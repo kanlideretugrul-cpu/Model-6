@@ -6,12 +6,31 @@ from PIL import Image, ImageOps
 import joblib
 import torch
 from ce491_width_fusion import combine
-from ce491_yol1 import BACKBONES, GRADES, REJECT, backbone, image_tensor, candidate_predict, majority, decision, predict_types, norm, sha_file
+from ce491_yol1 import matrix, BACKBONES, GRADES, REJECT, backbone, image_tensor, candidate_predict, majority, decision, predict_types, norm, sha_file
 
 ROOT = Path(__file__).resolve().parent
 MODEL = ROOT / 'model'
 LABELS = GRADES + [REJECT]
 Image.MAX_IMAGE_PIXELS = 40_000_000
+
+def ab_preferences(payload, features):
+    """Compare A and B within each classifier, never across score scales."""
+    prefs=[]
+    for cid in payload["selection"]["members"]:
+        candidate=payload["models"][cid]
+        clf=candidate["classifier"]
+        x=matrix(np.concatenate([features[k] for k in candidate["parts"]],axis=1),
+                 candidate["ranking"],candidate["count"])
+        if hasattr(clf,"predict_proba"):
+            scores=clf.predict_proba(x)[0]
+        elif getattr(clf,"decision_function_shape",None)=="ovr":
+            scores=clf.decision_function(x)[0]
+        else:
+            continue
+        ranked={payload["labels"][int(k)]:score for k,score in zip(clf.classes_,scores)}
+        if "A" in ranked and "B" in ranked and ranked["A"]!=ranked["B"]:
+            prefs.append("A" if ranked["A"]>ranked["B"] else "B")
+    return prefs
 
 def state_digest(state):
     h = hashlib.sha256()
@@ -78,7 +97,7 @@ class Engine:
                 raise RuntimeError(f'{name}: eğitimdeki ağırlıklarla uyuşmuyor. Orijinal .pt dosyalarını model/backbones içine ekleyin.')
             self.networks[name]=model
 
-    def predict(self,data,width=None,*,include_mobile=False):
+    def predict(self,data,width=None,*,include_mobile=False,compare_ab=False):
         width=parse_optional_width(width)
         # Match original preprocessing exactly (letterbox, EXIF, normalization).
         with self.lock, torch.inference_mode():
@@ -89,11 +108,13 @@ class Engine:
             pred, agreement=majority(predictions,len(self.payload["labels"]))
             votes=[self.payload["labels"][int(v[0])] for v in predictions]
             raw=self.payload['labels'][int(pred[0])]
+            ab_votes=ab_preferences(self.payload,features) if compare_ab else []
             w=[np.nan if width is None else width]
             adjusted=str(combine([raw],features,w,self.bundle,self.bundle['selected'])[0])
             learned=str(combine([raw],features,w,self.bundle,'fusion_w3_C0.1')[0])
         _,floor=hybrid_grade(raw,width)
         result=dict(oylar=votes,ham_tahmin=raw,uygulama_tahmini=adjusted,ogrenilmis_tahmin=learned,catlak_genisligi_mm=width,genislik_alt_sinifi=floor,uye_oy_orani=float(agreement[0]),durum='degerlendirilemez' if raw==REJECT else 'arastirma_tahmini')
+        if compare_ab:result['ab_votes']=ab_votes
         if include_mobile:
             result['_mobile']=features['MobileNetV2'][0]
         return result

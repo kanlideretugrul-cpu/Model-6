@@ -54,11 +54,18 @@ def evaluate(data,actual,width,name,seen,scale=None,confirmed=False,run_cracks=T
 
 def analyze(data,width,visuals=True):
     rows,boxes=detect_damage(data)
-    base=get_engine().predict(data,None,include_mobile=True)
+    only_crack={row['class'] for row in rows}=={'concrete_crack'}
+    base=get_engine().predict(data,None,include_mobile=True,compare_ab=only_crack and width is None)
     result=assess(base['ham_tahmin'],rows,width,
         lambda:analyze_card(get_cracks(),data,'Sağ'),
-        lambda:get_cracks().analyze(data,None,visuals=visuals), votes=base["oylar"])
+        lambda:get_cracks().analyze(data,None,visuals=visuals), votes=base["oylar"],ab_votes=base.get("ab_votes",()))
     result.update(advise(result,rows,lambda:estimate(base['_mobile'])))
+    lead=result['oncelikli_etiket']
+    result['oncelikli_bulgu']=DAMAGE.get(lead,lead) if lead else ''
+    result['karar_surumu']='6.2-YOLO'
+    if lead and base['ham_tahmin'] in ('C','D') and result['nihai_sinif'] in ('A','B','C') and 'OABCD'.index(base['ham_tahmin'])>'OABCD'.index(result['nihai_sinif']):
+        result['kontrol']=True
+        result['gerekce']+=' Görsel model daha ağır hasar öngörüyor. Ek hasarı sahada kontrol edin.'
     result.update(model3_tahmin=result['nihai_sinif'],yolo_bulgular=', '.join(
         f"{DAMAGE.get(d['class'],d['class'])} %{100*d['confidence']:.1f}" for d in rows))
     if visuals:
@@ -142,7 +149,7 @@ def show_reference_score():
     total = int(matrix.to_numpy().sum())
     hits = int(np.trace(matrix.to_numpy()))
     score = f"%{100 * hits / total:.2f}".replace(".", ",")
-    result_card("Model 6.2 · Genel eleman sınıflandırma doğruluğu", score, None,
+    result_card("Eski karar kuralları · Eleman sınıflandırma doğruluğu", score, None,
                 f"Geliştirme kümesi · {total} fotoğrafta {hits} doğru, {total-hits} yanlış · Varsa manuel çatlak genişliğiyle")
     st.caption("Bu sonuç sabit bir iç değerlendirmeye aittir. Bazı fotoğraflar YOLO eğitiminde de kullanıldı. Bağımsız saha doğruluğu ölçülmedi.")
     with st.expander("Hesaplama ve sınıf dağılımı"):
@@ -195,7 +202,7 @@ def show_cracks(c):
     if c['otomatik_aday_mm'] is None:st.info('Otomatik genişlik sınıf kontrolüne uygun bulunmadı: ölçek, çözünürlük, maske veya örnek sayısı yetersiz olabilir.')
     else:st.caption('Maksimum maske genişliği deneysel adaydır; sıva çatlağı, birleşimler veya maske hataları sonucu büyütebilir. Fiziksel ölçümle doğrulanmalıdır.')
 
-st.sidebar.markdown('''<div class="ce-brand"><strong style="font-size:1.42rem;letter-spacing:-.025em;line-height:1.25">C491 / Hasar tespiti</strong><small>MODEL 6.2 · ARAŞTIRMA PROTOTİPİ</small></div>''',unsafe_allow_html=True)
+st.sidebar.markdown('''<div class="ce-brand"><strong style="font-size:1.42rem;letter-spacing:-.025em;line-height:1.25">C491 / Hasar tespiti</strong><small>MODEL 6.2 · YOLO ÖNCELİKLİ · ARAŞTIRMA PROTOTİPİ</small></div>''',unsafe_allow_html=True)
 st.sidebar.caption('Deprem sonrası hasar değerlendirme')
 DEPOT_READY=storage.gate()
 # Sidebar navigation: native buttons, with session-persistent selection.
@@ -250,91 +257,183 @@ st.sidebar.caption('Ortak depo: '+('Yapılandırıldı' if DEPOT_READY else 'Kap
 st.sidebar.caption('MRDenseNet · SDNET · DeepCrack · YOLO11s · Model 5 (A–B)')
 st.sidebar.caption('Gebze Teknik Üniversitesi · İnşaat Mühendisliği')
 page_intro(page[0])
+def show_analysis(img,token,w,h,r):
+    g=r['nihai_sinif']
+    title=f"Hasar Sınıfı: {g}" if g else "Sıva çatlağı olasılığı"
+    result_card("Model 6.2 · ön tahmin" if r["kontrol"] else "Model 6.2 · araştırma tahmini",title,g,r["gerekce"])
+    st.caption(f"Karar kaynağı • {r['kaynak']}   |   Çatlak analizi • {r['catlak_analizi']}")
+    if r.get("oncelikli_bulgu"):
+        st.write(f"**Öncelikli YOLO bulgusu** · {r['oncelikli_bulgu']} · %{100*r['oncelikli_skor']:.1f}")
+        if r["oncelikli_skor"]<.50:
+            st.warning("Düşük tespit skoru. Bulguyu yerinde kontrol edin. Skor hasarın şiddetini göstermez.")
+    if g=="O":
+        st.caption("O görsel ön tahmindir. Yapının güvenli olduğu anlamına gelmez.")
+    status=r["model5_durum"]
+    if status=="uyumlu":
+        st.info(f"Model 5 • A–B karşılaştırması da {g} yönünde. Bu ek tahmin fiziksel ölçüm sağlamaz.")
+    elif status=="uyuşmazlık":
+        st.warning(f"Model 5 • {r['model5_ab']} yönünde. Ana tahmin {g} olarak korundu. Çatlak genişliğini fiziksel olarak kontrol edin.")
+    elif status=="kapsam dışı":
+        st.caption("Model 5 • Tahmin A–B aralığının dışında. Sınıfa katkı yapılmadı.")
+    elif status=="kullanılamadı":
+        st.warning("Model 5 yüklenemedi. Ana tahmin korundu. model5_width.npz dosyasını kontrol edin.")
+    if r.get("kullanilan_mm"):st.metric("Genişlik",f"{r['kullanilan_mm']:.3f} mm")
+    if r.get("kart_uyari"):st.info(r["kart_uyari"])
+    if r.get("_boxes") is not None:
+        st.write(r['yolo_bulgular'])
+        st.image(r["_boxes"],width=400)
+    c=r.get("_detail")
+    if c:
+        if "_preview" in c:
+            st.image(c["_preview"],width=420,caption="Yeşil çerçeve ölçüm alanını gösterir.")
+            st.caption(f"MRDenseNet görsel tahmini • {r['ham_tahmin']}   |   Kartlı görüntü görsel tahmini etkileyebilir.")
+            if r.get("kenar_mm") is not None:
+                if not r.get("kullanilan_mm"):
+                    st.metric("Deneysel genişlik • doğrulama bekliyor",f"{r['kenar_mm']:.3f} mm")
+                st.caption(f"{r['kesit_sayisi']} kesit • En geniş bölgede beş komşu kesitin medyanı. Turkuaz halka ölçüm yerini gösterir.")
+        with st.expander("Çatlak maskesi ve ölçümler",expanded=not g):show_cracks(c)
+    export={k:v for k,v in r.items() if not k.startswith("_")}
+    export.update(foto_id=img.name,model_version="Model6_2")
+    if r["kontrol"]:
+        st.warning("Saha doğrulaması gerekli. Bu sonuç bina kaydına aktarılmaz.")
+    if DEPOT_READY and g and not r["kontrol"]:
+        export["allowed_grades"]=list("OABCD"["OABCD".index(g):])
+        record_element(img.getvalue(),img.name,h,export,"record_"+token+g+str(w))
+    st.download_button("Analizi indir (CSV)",csv_bytes(pd.DataFrame([export])),"CE491_Model6_2.csv","text/csv")
+
+def batch_panel(photos, sid):
+    st.caption("Her fotoğraf ayrı değerlendirilir. Aynı elemanın farklı açıları tek bir sınıfta birleştirilmez. Gerçek sınıf veya Excel gerekmez.")
+    jobs = []
+    with st.expander("Fotoğraf başına çatlak genişliği (isteğe bağlı)", expanded=False):
+        st.caption("Yalnızca ölçülmüş taşıyıcı beton çatlağını mm olarak girin. Bilinmiyorsa boş bırakın.")
+        for i, photo in enumerate(photos, 1):
+            key = f"{sid}_{photo.file_id}"
+            value = st.text_input(f"{i} · {photo.name} (mm)", key="width_"+key, placeholder="Örn. 0,3")
+            jobs.append((key, value.strip()))
+    signature = tuple(jobs)
+    if st.button(f"{len(photos)} fotoğrafı analiz et", type="primary"):
+        st.session_state.pop("multi_result", None)
+        progress = st.progress(0)
+        results = []
+        for i, (photo, (_, value)) in enumerate(zip(photos,jobs), 1):
+            progress.progress((i-1)/len(photos), text=f"{i} / {len(photos)} · {photo.name}")
+            try:
+                data = photo.getvalue()
+                h = read_image(data)
+                width = parse_optional_width(value)
+                if value and (not width or not np.isfinite(width) or width <= 0):
+                    raise ValueError("Pozitif bir genişlik girin veya boş bırakın.")
+                r = analyze(data, width)
+                # Only compress display copies after inference to limit session memory.
+                detail = r.get("_detail") or {}
+                for field in ("_preview", "_overlay", "_mask"):
+                    if isinstance(detail.get(field), np.ndarray):
+                        picture = Image.fromarray(detail[field])
+                        buf = io.BytesIO()
+                        if field == "_mask":
+                            picture.save(buf, format="PNG")
+                        else:
+                            picture.thumbnail((1000,1000))
+                            picture.convert("RGB").save(buf, format="JPEG", quality=92)
+                        detail[field] = buf.getvalue()
+                results.append((h, r, None))
+            except Exception as exc:
+                results.append((None, None, str(exc) or "Dosya işlenemedi"))
+        progress.empty()
+        st.session_state["multi_result"] = (signature, results)
+    saved = st.session_state.get("multi_result")
+    if not saved:
+        return
+    if saved[0] != signature:
+        st.info("Dosyalar veya ölçümler değişti. Güncel sonuçlar için analizi tekrar başlatın.")
+        return
+    results = saved[1]
+    step_label("02", "Toplu analiz sonuçları")
+    rows, choices = [], {}
+    for i, (photo, (_, value), (_, result, error)) in enumerate(zip(photos, jobs, results), 1):
+        r = result or {}
+        grade = r.get("nihai_sinif") or ("Hata" if error else "Sıva çatlağı olasılığı")
+        if not error:
+            choices[i] = f"{i} · {photo.name} — {grade}"
+        name = photo.name
+        if name.lstrip().startswith(("=", "+", "-", "@")):
+            name = "'" + name
+        rows.append({"Sıra":i, "Fotoğraf":name, "Hasar sınıfı":grade,
+                     "Durum":"İşlenemedi" if error else "Saha kontrolü gerekli" if r["kontrol"] else "Araştırma tahmini",
+                     "Girilen mm":value if not error else "", "Kullanılan mm":r.get("kullanilan_mm"),
+                     "Öncelikli bulgu":r.get("oncelikli_bulgu",""), "Karar kaynağı":r.get("kaynak",""), "Çatlak analizi":r.get("catlak_analizi",""),
+                     "Açıklama":error or r["gerekce"], "YOLO bulguları":r.get("yolo_bulgular","")})
+    st.caption(f"{len(choices)} / {len(rows)} fotoğraf işlendi. Sonuçlar bina güvenliği kararı için kullanılamaz.")
+    frame = pd.DataFrame(rows)
+    st.dataframe(frame, hide_index=True, use_container_width=True)
+    st.download_button("Tüm sonuçları indir (CSV)", csv_bytes(frame), "CE491_Toplu_Analiz.csv","text/csv")
+    if not choices:
+        return
+    selected = st.selectbox("Ayrıntılarını görüntüle",list(choices),format_func=choices.get)
+    idx = selected-1
+    photo = photos[idx]
+    token, w = jobs[idx]
+    h, r, _ = results[idx]
+    st.image(ImageOps.exif_transpose(Image.open(io.BytesIO(photo.getvalue()))),caption=photo.name,width=320)
+    show_analysis(photo,token,w,h,r)
+
+
 if page.startswith('1'):
     if st.button('Yeni analiz / temizle'):
-        st.session_state['single_id']=st.session_state.get('single_id',0)+1;st.session_state.pop('single_result',None);st.rerun()
+        st.session_state['single_id']=st.session_state.get('single_id',0)+1;st.session_state.pop('single_result',None);st.session_state.pop('multi_result',None);st.rerun()
     sid=st.session_state.get('single_id',0)
     step_label('01','Görüntü ve ölçüm')
-    photo_col,measure_col=st.columns([1,1])
-    with photo_col:
-        with st.container(border=True):
-            st.markdown('**Eleman fotoğrafı**')
-            source=st.radio('Fotoğraf kaynağı',['Dosya seç','Fotoğraf çek'],horizontal=True,key=f'source_{sid}')
-            img=st.file_uploader('Eleman fotoğrafı',type=['jpg','jpeg','png','webp','bmp','tiff','tif'],key=f'photo_{sid}') if source=='Dosya seç' else st.camera_input('Fotoğraf çek',key=f'camera_{sid}')
+    source=st.radio("Fotoğraf kaynağı",["Dosya seç","Fotoğraf çek"],horizontal=True,key=f"source_{sid}")
+    if source=="Dosya seç":
+        photos=st.file_uploader("Eleman fotoğrafları",type=["jpg","jpeg","png","webp","bmp","tiff","tif"],accept_multiple_files=True,key=f"photo_{sid}",help="Bir veya birden fazla fotoğraf seçin. Fotoğraf başına en fazla 15 MB.")
+    else:
+        shot=st.camera_input("Fotoğraf çek",key=f"camera_{sid}")
+        photos=[shot] if shot else []
+    if len(photos)>1:
+        batch_panel(photos,sid)
+    else:
+        img=photos[0] if photos else None
+        photo_col,measure_col=st.columns([1,1])
+        with photo_col:
             if img:
                 try:
                     read_image(img.getvalue())
                     st.image(ImageOps.exif_transpose(Image.open(io.BytesIO(img.getvalue()))),caption=img.name,width=320)
                 except Exception as e:st.error(str(e))
-            else:st.caption('Kolon, kiriş, perde veya merdiven görüntüsü ekle.')
-    with measure_col:
-        with st.container(border=True):
-            token=str(sid)+"_"+(img.file_id if img else "empty")
-            w=width_widget("width_"+token)
-            st.caption("Yalnızca deprem kaynaklı taşıyıcı beton çatlağının ölçülmüş en geniş açıklığını girin. Bilinmiyorsa boş bırakın.")
-            st.markdown("**Otomatik ölçüm için**")
-            st.write("Siyah karesi 50 × 50 mm olan kartı çatlağın soluna, aynı düzleme koyun. ÜST oku yukarı baksın. Çatlak kartın sağındaki 50 × 50 mm alanda olmalı.")
-            st.download_button("Referans kartı • PDF",Path(__file__).with_name("CE491_ArUco_50mm.pdf").read_bytes(),"CE491_ArUco_50mm.pdf","application/pdf")
-    if st.button("Hasarı analiz et",type="primary",disabled=img is None):
-        st.session_state.pop("single_result",None)
-        try:
-            data=img.getvalue()
-            h=read_image(data)
-            width=parse_optional_width(w)
-            if w.strip() and not width:raise ValueError("Pozitif bir genişlik girin veya boş bırakın.")
-            with st.spinner("Önce yapısal hasar kontrol ediliyor…"):
-                r=analyze(data,width)
-            st.session_state["single_result"]=(token,w,h,r)
-        except Exception as exc:st.error(f"Analiz tamamlanamadı. {exc}")
-    result=st.session_state.get("single_result")
-    if img and result and result[:2]==(token,w):
-        _,_,h,r=result
-        g=r['nihai_sinif']
-        step_label("02","Hasar analizi")
-        title=f"Hasar Sınıfı: {g}" if g else "Sıva çatlağı olasılığı"
-        result_card("Model 6.2 · ön tahmin" if r["kontrol"] else "Model 6.2 · araştırma tahmini",title,g,r["gerekce"])
-        st.caption(f"Karar kaynağı • {r['kaynak']}   |   Çatlak analizi • {r['catlak_analizi']}")
-        if g=="O":
-            st.caption("O görsel ön tahmindir. Yapının güvenli olduğu anlamına gelmez.")
-        status=r["model5_durum"]
-        if status=="uyumlu":
-            st.info(f"Model 5 • A–B karşılaştırması da {g} yönünde. Bu ek tahmin fiziksel ölçüm sağlamaz.")
-        elif status=="uyuşmazlık":
-            st.warning(f"Model 5 • {r['model5_ab']} yönünde. Ana tahmin {g} olarak korundu. Çatlak genişliğini fiziksel olarak kontrol edin.")
-        elif status=="kapsam dışı":
-            st.caption("Model 5 • Tahmin A–B aralığının dışında. Sınıfa katkı yapılmadı.")
-        elif status=="kullanılamadı":
-            st.warning("Model 5 yüklenemedi. Ana tahmin korundu. model5_width.npz dosyasını kontrol edin.")
-        if r.get("kullanilan_mm"):st.metric("Genişlik",f"{r['kullanilan_mm']:.3f} mm")
-        if r.get("kart_uyari"):st.info(r["kart_uyari"])
-        if r.get("_boxes"):
-            st.write(r['yolo_bulgular'])
-            st.image(r["_boxes"],width=400)
-        c=r.get("_detail")
-        if c:
-            if "_preview" in c:
-                st.image(c["_preview"],width=420,caption="Yeşil çerçeve ölçüm alanını gösterir.")
-                st.caption(f"MRDenseNet görsel tahmini • {r['ham_tahmin']}   |   Kartlı görüntü görsel tahmini etkileyebilir.")
-                if r.get("kenar_mm") is not None:
-                    if not r.get("kullanilan_mm"):
-                        st.metric("Deneysel genişlik • doğrulama bekliyor",f"{r['kenar_mm']:.3f} mm")
-                    st.caption(f"{r['kesit_sayisi']} kesit • En geniş bölgede beş komşu kesitin medyanı. Turkuaz halka ölçüm yerini gösterir.")
-            with st.expander("Çatlak maskesi ve ölçümler",expanded=not g):show_cracks(c)
-        export={k:v for k,v in r.items() if not k.startswith("_")}
-        export.update(foto_id=img.name,model_version="Model6_2")
-        if r["kontrol"]:
-            st.warning("Saha doğrulaması gerekli. Bu sonuç bina kaydına aktarılmaz.")
-        if DEPOT_READY and g and not r["kontrol"]:
-            export["allowed_grades"]=list("OABCD"["OABCD".index(g):])
-            record_element(img.getvalue(),img.name,h,export,"record_"+token+g+str(w))
-        st.download_button("Analizi indir (CSV)",csv_bytes(pd.DataFrame([export])),"CE491_Model6_2.csv","text/csv")
+            else:st.caption('Tekli veya toplu analiz için bir ya da daha fazla fotoğraf ekleyin.')
+        with measure_col:
+            with st.container(border=True):
+                token=str(sid)+"_"+(img.file_id if img else "empty")
+                w=width_widget("width_"+token)
+                st.caption("Yalnızca deprem kaynaklı taşıyıcı beton çatlağının ölçülmüş en geniş açıklığını girin. Bilinmiyorsa boş bırakın.")
+                st.markdown("**Otomatik ölçüm için**")
+                st.write("Siyah karesi 50 × 50 mm olan kartı çatlağın soluna, aynı düzleme koyun. ÜST oku yukarı baksın. Çatlak kartın sağındaki 50 × 50 mm alanda olmalı.")
+                st.download_button("Referans kartı • PDF",Path(__file__).with_name("CE491_ArUco_50mm.pdf").read_bytes(),"CE491_ArUco_50mm.pdf","application/pdf")
+        if st.button("Hasarı analiz et",type="primary",disabled=img is None):
+            st.session_state.pop("single_result",None)
+            try:
+                data=img.getvalue()
+                h=read_image(data)
+                width=parse_optional_width(w)
+                if w.strip() and not width:raise ValueError("Pozitif bir genişlik girin veya boş bırakın.")
+                with st.spinner("Önce yapısal hasar kontrol ediliyor…"):
+                    r=analyze(data,width)
+                st.session_state["single_result"]=(token,w,h,r)
+            except Exception as exc:st.error(f"Analiz tamamlanamadı. {exc}")
+        result=st.session_state.get("single_result")
+        if img and result and result[:2]==(token,w):
+            _,_,h,r=result
+            step_label("02","Hasar analizi")
+            show_analysis(img,token,w,h,r)
 elif page.startswith('3'):
     if DEPOT_READY:
         try:show_building()
         except Exception as e:st.error(str(e))
     else:st.info('Bina kayıtları için ortak depo yapılandırması gerekir.')
 else:
-    show_reference_score()
+    st.info("YOLO öncelikli sürümün doğruluğu henüz ölçülmedi. Yeni testleri aşağıdan başlatabilirsiniz.")
+    with st.expander("Önceki Model 6.2 · değişiklik öncesi sonuçlar"):
+        show_reference_score()
     with st.expander('Özgün eğitim raporları — farklı görevler'):
         show_original_reports()
         st.write('YOLO11s 640 validation: mAP50 %25,70; mAP50–95 %13,70. Bunlar hasar sınıflandırma doğruluğu değildir.')
