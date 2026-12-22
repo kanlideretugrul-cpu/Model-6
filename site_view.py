@@ -61,7 +61,7 @@ def massing(area,floors):
     n=int(floors or 5)
     side=sqrt(area or 225)
     scale=min(150/side,194/(3*n))
-    w,h=side*scale,3*n*scale
+    w,h=side*scale,3*scale
     bays=max(2,min(14,round(side/3.6)))
     walls=''.join(f'<div class="facade" style="transform:rotateY({i*90}deg) translateZ({w/2}px)"></div>' for i in range(4))
     st.html(f"""<style>
