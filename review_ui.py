@@ -1,20 +1,20 @@
 """Keep the private photo archive separate from confirmed building records."""
 from uuid import uuid4
 import streamlit as st
-from building_ui import add_building,building_select
+
 from building_rules import GRADES,TYPES
 from dashboard_ui import step_label
 import project_storage as db
 
 
 def diagnostics():
-    if st.sidebar.button("Supabase bağlantısını kontrol et"):
+    if st.button("Supabase bağlantısını kontrol et"):
         try:
             db.check_connection()
         except Exception as exc:
-            st.sidebar.error(f"Bağlantı hatası · {exc}")
+            st.error(f"Bağlantı hatası · {exc}")
         else:
-            st.sidebar.success("Özel depo ve üç tablo okunabiliyor. Yazma işlemleri kayıt sırasında doğrulanır.")
+            st.success("Özel depo ve üç tablo okunabiliyor. Yazma işlemleri kayıt sırasında doğrulanır.")
 
 
 def archive(photos,validate,previous=None):
@@ -53,30 +53,37 @@ def archive_status(photos,state,validate):
         st.success(f'Özel arşivde {len(state["saved"])} / {len(photos)} fotoğraf var. Bina kaydı için aşağıda doğrulama yapın.')
 
 
-def review(photos,results,state):
+def review(photos,results,state,bid):
     if not state or state.get("error"):
         return
     eligible=[(i,p,h,r) for i,(p,(h,r,err)) in enumerate(zip(photos,results),1)
               if not err and r and i in state["saved"] and h==state["saved"][i][0]]
     if not eligible:
         return
-    step_label("03","Doğrulanan elemanları binaya kaydet")
-    st.caption("Her satır için gerçek sınıfı seçin. Yalnızca incelediğiniz taşıyıcı elemanları işaretleyin. Sıva çatlaklarını arşivde bırakın. Aynı elemanın farklı açıları için aynı kat ve kodu kullanın.")
-    try:
-        add_building()
-        bid=building_select("building_"+state["id"])
-    except Exception as exc:
-        st.error(f"Bina listesi açılamadı. {exc}")
-        return
+    st.markdown("**Eleman doğrulama ve kayıt**")
     if not bid:
+        st.info("Bina kaydı için sayfanın başında bina seçin. Bina değişince fotoğraf listesi temizlenir.")
         return
+    st.caption("Aynı elemanın farklı açıları için aynı kat ve kodu kullanın. Sıva çatlaklarını arşivde bırakın. YOLO skoru tespit skorudur, sınıf doğruluğu göstermez.")
     prefix=state["id"]+"_"+str(bid)
     selected=[]
     history=state.setdefault("history",{}).setdefault(str(bid),{})
     with st.form("review_"+prefix):
         for i,p,h,r in eligible:
             label=r.get("nihai_sinif") or "Sıva olasılığı"
-            st.text(f"{i} · {p.name}   |   Model tahmini {label}")
+            st.divider()
+            image,description=st.columns([1,4])
+            from PIL import Image,ImageOps
+            import io
+            with Image.open(io.BytesIO(p.getvalue())) as original:
+                thumb=ImageOps.exif_transpose(original).convert("RGB")
+                thumb.thumbnail((200,145))
+                image.image(thumb)
+            description.text(f"{i} · {p.name}")
+            description.markdown(f"**Model tahmini · {label}**")
+            score=r.get("oncelikli_skor")
+            if score is not None:
+                description.caption(f"{r['oncelikli_bulgu']} · YOLO %{100*score:.1f}")
             if history.get(i,(False,))[0]:
                 st.success(history[i][1])
                 continue

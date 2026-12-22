@@ -1,5 +1,5 @@
 --extra-index-url https://download.pytorch.org/whl/cpu
-streamlit>=1.45,<2
+streamlit>=1.55,<2
 torch==2.10.0+cpu
 torchvision==0.25.0+cpu
 numpy==2.2.6
@@ -16,3 +16,6 @@ scikit-image==0.25.2
 ultralytics>=8.3,<9
 
 requests>=2.32,<3
+
+streamlit-folium==0.28.1
+reportlab>=4.2,<5
