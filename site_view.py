@@ -77,7 +77,7 @@ def massing(area,floors):
     linear-gradient(to bottom,#b6c9d6 6%,#eff6fa 6% 18%,transparent 18% 78%,#dae6eb 78% 94%,#7493a8 94%) 0 0/100% {h}px,
     linear-gradient(to right,#f2f7fa 12%,#234961 12% 20%,#467890 20% 49%,#bdd4dc 49% 53%,#34647b 53% 87%,#f2f7fa 87%) 0 0/{w/bays}px 100%}}
     .scene6 .facade:nth-child(even){{filter:brightness(.8)}}
-    .scene6 .roof{{position:absolute;inset:0;height:{w}px;transform-origin:top;transform:translateZ({w/2}px) rotateX(90deg);
+    .scene6 .roof{{position:absolute;inset:0;height:{w}px;transform-origin:top;transform:translateZ({w/2}px) rotateX(-90deg);
     background:#9cb7c6;box-shadow:inset 0 0 0 4px #f9ffff,inset 0 0 0 6px #66869a}}
     .scene6 .roof:after{{content:"";display:block;margin:18%;width:28%;height:22%;background:#edf4f7;box-shadow:3px 4px #54748c}}
     .scene6 small{{position:absolute;top:14px;left:16px;color:#235370;font:bold 11px sans-serif;letter-spacing:2px}}
