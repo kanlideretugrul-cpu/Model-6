@@ -255,7 +255,7 @@ page = MENU_PAGES[st.session_state["ce491_nav_page"]][1]
 st.sidebar.divider()
 st.sidebar.markdown('**SİSTEM**')
 if DEPOT_READY:review_ui.diagnostics()
-st.sidebar.caption('Ortak depo: '+('Yapılandırıldı' if DEPOT_READY else 'Kapalı'))
+st.sidebar.caption('Ortak depo: '+('Ayarlar mevcut' if DEPOT_READY else 'Kapalı'))
 st.sidebar.caption('MRDenseNet · SDNET · DeepCrack · YOLO11s · Model 5 (A–B)')
 st.sidebar.caption('Gebze Teknik Üniversitesi · İnşaat Mühendisliği')
 page_intro(page[0])
@@ -386,7 +386,7 @@ if page.startswith('1'):
         st.session_state['single_id']=st.session_state.get('single_id',0)+1;st.session_state.pop('single_result',None);st.session_state.pop('multi_result',None);st.session_state.pop('one_archive',None);st.rerun()
     sid=st.session_state.get('single_id',0)
     if DEPOT_READY:
-        st.info("Analizi başlattığınızda tüm geçerli fotoğraflar Supabase özel arşivine yüklenir. Yalnız seçip doğruladığınız elemanlar bina hesabına eklenir.")
+        st.info("Uygulamayı yalnızca erişimi kısıtlı bir ortamda kullanın. Analizi başlattığınızda tüm geçerli fotoğraflar Supabase özel arşivine yüklenir. Yalnız seçip doğruladığınız elemanlar bina hesabına eklenir.")
     else:
         st.caption("Ortak depo kapalı. Fotoğraflar Supabase’e kaydedilmiyor.")
     step_label('01','Görüntü ve ölçüm')

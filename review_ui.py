@@ -12,7 +12,7 @@ def diagnostics():
         try:
             db.check_connection()
         except Exception as exc:
-            st.sidebar.error(f"Bağlantı doğrulanamadı. {exc}")
+            st.sidebar.error(f"Bağlantı hatası · {exc}")
         else:
             st.sidebar.success("Özel depo ve üç tablo okunabiliyor. Yazma işlemleri kayıt sırasında doğrulanır.")
 

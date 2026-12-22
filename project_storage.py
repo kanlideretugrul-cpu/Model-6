@@ -32,8 +32,21 @@ def call(method,path,**kwargs):
         headers["Authorization"]="Bearer "+key
     try:
         response=requests.request(method,url+path,headers=headers,timeout=45,**kwargs)
-    except requests.RequestException:
-        raise RuntimeError("Depo bağlantısı başarısız; kaydın durumunu kontrol edip yeniden deneyin.") from None
+    except requests.RequestException as exc:
+        # Never expose request URLs, headers or raw exception text to visitors.
+        if isinstance(exc,requests.exceptions.SSLError):
+            msg="Supabase TLS sertifikası doğrulanamadı."
+        elif isinstance(exc,requests.exceptions.Timeout):
+            msg="Supabase bağlantısı zaman aşımına uğradı."
+        elif isinstance(exc,requests.exceptions.InvalidHeader):
+            msg="Supabase anahtarının biçimini kontrol edin."
+        elif any(t in str(exc).lower() for t in ("nameresolutionerror","failed to resolve","name or service not known","getaddrinfo","name resolution")):
+            msg="Supabase adresi DNS üzerinden çözülemedi. Projenin aktif olduğunu ve SUPABASE_URL değerini kontrol edin."
+        elif isinstance(exc,requests.exceptions.ConnectionError):
+            msg="Supabase sunucusuna bağlantı kurulamadı. Proje durumunu ve adresini kontrol edin."
+        else:
+            msg="Supabase isteği gönderilemedi."
+        raise RuntimeError(msg) from None
     if not response.ok:
         raise RuntimeError(f"Depo isteği başarısız (HTTP {response.status_code}). Şema ve yetkiyi kontrol edin.")
     return response
