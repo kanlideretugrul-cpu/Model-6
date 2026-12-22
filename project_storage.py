@@ -52,22 +52,86 @@ def get_rows(table,building_id=None):
 def insert(table,row):
     return call("POST","/rest/v1/"+table,json=row,headers={"Prefer":"return=representation"}).json()[0]
 
-def save_element(building_id,floor,code,typ,grade,hash_value,data,mime,payload):
-    # One picture may not be counted as multiple elements of the same building.
-    existing=get_rows("ce491_elements_v4",building_id)
-    if any(r["image_hash"]==hash_value for r in existing):
-        raise ValueError("Bu görüntü bu binaya daha önce kaydedilmiş.")
-    identifier=str(uuid4())
-    path=f"{building_id}/{identifier}"
-    call("POST",f"/storage/v1/object/{BUCKET}/{path}",data=data,
-         headers={"Content-Type":mime,"x-upsert":"false"})
-    try:
-        return insert("ce491_elements_v4",dict(id=identifier,building_id=building_id,floor=floor.strip(),
-            element_code=code.strip(),element_type=typ,confirmed_grade=grade,image_hash=hash_value,
-            photo_path=path,payload=payload))
-    except Exception:
-        # Preserve object if DB insert outcome is uncertain; no false success.
-        raise RuntimeError("Fotoğraf depoya gönderildi; kayıt doğrulanamadı. Listeyi kontrol edin. Gerekirse yönetici sahipsiz fotoğrafı temizleyebilir.") from None
+def check_bucket():
+    info=call("GET",f"/storage/v1/bucket/{BUCKET}").json()
+    if info.get("id")!=BUCKET or info.get("public") is not False:
+        raise RuntimeError("Özel fotoğraf deposu doğrulanamadı. Yükleme durduruldu.")
+
+
+def check_connection():
+    check_bucket()
+    for table, fields in (
+        ("ce491_buildings_v4","id,name,created_at"),
+        ("ce491_elements_v4","id,building_id,floor,element_code,element_type,confirmed_grade,image_hash,photo_path,payload,created_at"),
+        ("ce491_assessments_v4","id,building_id,payload,created_at"),
+    ):
+        response=call("GET","/rest/v1/"+table,params={"select":fields,"limit":0})
+        if not isinstance(response.json(),list):
+            raise RuntimeError("Tablo okuma kontrolü başarısız.")
+
 
 def get_photo(path):
     return call("GET",f"/storage/v1/object/authenticated/{BUCKET}/{path}").content
+
+
+def photo_key(data):
+    from hashlib import sha256
+    return "arsiv/"+sha256(data).hexdigest()
+
+
+def archive_photo(data):
+    """Store a validated original without creating a graded element."""
+    from PIL import Image
+    import io
+    with Image.open(io.BytesIO(data)) as image:
+        mime=Image.MIME.get(image.format,"application/octet-stream")
+    path=photo_key(data)
+    try:
+        call("POST",f"/storage/v1/object/{BUCKET}/{path}",data=data,
+             headers={"Content-Type":mime,"x-upsert":"false"})
+    except RuntimeError as exc:
+        # A duplicate or a timeout can mean the file already exists.
+        try:
+            stored=get_photo(path)
+        except RuntimeError:
+            raise exc from None
+        if stored!=data:
+            raise RuntimeError("Arşivdeki dosya doğrulanamadı.") from None
+    return path
+
+
+def save_reviewed(building_id,items):
+    """Insert only explicitly reviewed photos. Report each result independently."""
+    from building_rules import GRADES,TYPES,aggregate
+    if not building_id:
+        raise ValueError("Bina seçin.")
+    existing=get_rows("ce491_elements_v4",building_id)
+    outcomes={}
+    for item in items:
+        if not item.get("confirmed"):
+            continue
+        number=item["number"]
+        try:
+            floor,code=item["floor"].strip(),item["code"].strip()
+            grade,typ=item["grade"],item["type"]
+            if not floor or not code or grade not in GRADES or typ not in TYPES:
+                raise ValueError("Kat, kod, tip ve doğrulanan sınıf gerekli.")
+            if not item.get("hash") or not item.get("path") or item["path"]!=photo_key(item["data"]):
+                raise ValueError("Önce fotoğraf arşivini doğrulayın.")
+            if any(r["image_hash"]==item["hash"] for r in existing):
+                raise ValueError("Bu fotoğraf binada zaten kayıtlı. Mevcut kayıt değiştirilmedi.")
+            payload={k:v for k,v in item["result"].items() if not k.startswith("_")}
+            payload.update(filename=item["name"],model_version="Model6_2",reviewed=True,
+                           confirmed_grade=grade,corrected=grade!=payload.get("nihai_sinif"))
+            row=dict(id=str(uuid4()),building_id=building_id,floor=floor,element_code=code,
+                     element_type=typ,confirmed_grade=grade,image_hash=item["hash"],
+                     photo_path=item["path"],payload=json.loads(json.dumps(payload,default=str)))
+            aggregate(existing+[row])
+            saved=insert("ce491_elements_v4",row)
+            if saved.get("id")!=row["id"] or saved.get("confirmed_grade")!=grade:
+                raise RuntimeError("Kayıt doğrulanamadı. Bina listesini kontrol edin.")
+            existing.append(row)
+            outcomes[number]=(True,f"{floor} / {code} · {typ} · {grade} kaydedildi.")
+        except (RuntimeError,ValueError) as exc:
+            outcomes[number]=(False,str(exc))
+    return outcomes

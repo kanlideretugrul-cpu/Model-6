@@ -22,26 +22,6 @@ def add_building():
                     st.success("Bina kaydedildi.")
                     st.rerun()
 
-def record_element(data, filename, hash_value, payload, key):
-    step_label("03","Elemanı binaya kaydet")
-    add_building()
-    building=building_select(key+"_building")
-    a,b,c=st.columns(3)
-    floor=a.text_input("Kat kodu",key=key+"_floor",help="Örnek: Z, B1, 1")
-    code=b.text_input("Eleman kodu",key=key+"_code",help="Örnek: S01; aynı elemanda aynı kod")
-    typ=c.selectbox("Eleman tipi",TYPES,key=key+"_type")
-    allowed=payload.get("allowed_grades",GRADES)
-    grade=st.selectbox("İnceleme ile doğrulanan eleman sınıfı",allowed,index=None,key=key+"_grade")
-    confirmed=st.checkbox("Yetkin incelemeye dayalı eleman sınıfını ve kimliğini doğruladım.",key=key+"_review")
-    if st.button("Fotoğrafı ve elemanı kaydet",key=key+"_save",disabled=not(building and floor.strip() and code.strip() and grade in allowed and confirmed)):
-        import io
-        from PIL import Image
-        with Image.open(io.BytesIO(data)) as im:
-            mime=Image.MIME.get(im.format,"application/octet-stream")
-        safe_payload=json.loads(json.dumps({**payload,"filename":filename,"model_version":"Model6_2"},default=str))
-        db.save_element(building,floor,code,typ,grade,hash_value,data,mime,safe_payload)
-        st.success("Eleman ve fotoğraf ortak depoya kaydedildi.")
-
 def yesno(label,key):
     answer=st.radio(label,["Bilinmiyor","Hayır","Evet"],horizontal=True,key=key)
     return {"Bilinmiyor":None,"Hayır":False,"Evet":True}[answer]

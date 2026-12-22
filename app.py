@@ -13,7 +13,8 @@ from model5_ab import advise, estimate
 from yolo_engine import NAMES as DAMAGE
 from aruco_scale import analyze_card
 from pathlib import Path
-from building_ui import record_element, show_building
+from building_ui import show_building
+import review_ui
 import project_storage as storage
 from dashboard_ui import apply_theme, page_intro, result_card, grade_chart, step_label, accuracy_chart, grade_legend, confusion_heatmap
 
@@ -253,6 +254,7 @@ for nav_key, (nav_label, _) in MENU_PAGES.items():
 page = MENU_PAGES[st.session_state["ce491_nav_page"]][1]
 st.sidebar.divider()
 st.sidebar.markdown('**SİSTEM**')
+if DEPOT_READY:review_ui.diagnostics()
 st.sidebar.caption('Ortak depo: '+('Yapılandırıldı' if DEPOT_READY else 'Kapalı'))
 st.sidebar.caption('MRDenseNet · SDNET · DeepCrack · YOLO11s · Model 5 (A–B)')
 st.sidebar.caption('Gebze Teknik Üniversitesi · İnşaat Mühendisliği')
@@ -295,10 +297,7 @@ def show_analysis(img,token,w,h,r):
     export={k:v for k,v in r.items() if not k.startswith("_")}
     export.update(foto_id=img.name,model_version="Model6_2")
     if r["kontrol"]:
-        st.warning("Saha doğrulaması gerekli. Bu sonuç bina kaydına aktarılmaz.")
-    if DEPOT_READY and g and not r["kontrol"]:
-        export["allowed_grades"]=list("OABCD"["OABCD".index(g):])
-        record_element(img.getvalue(),img.name,h,export,"record_"+token+g+str(w))
+        st.warning("Saha doğrulaması gerekli. Bina hesabına yalnız doğruladığınız sınıf katılır.")
     st.download_button("Analizi indir (CSV)",csv_bytes(pd.DataFrame([export])),"CE491_Model6_2.csv","text/csv")
 
 def batch_panel(photos, sid):
@@ -315,6 +314,7 @@ def batch_panel(photos, sid):
         st.session_state.pop("multi_result", None)
         progress = st.progress(0)
         results = []
+        archive_state=review_ui.archive(photos,read_image) if DEPOT_READY else None
         for i, (photo, (_, value)) in enumerate(zip(photos,jobs), 1):
             progress.progress((i-1)/len(photos), text=f"{i} / {len(photos)} · {photo.name}")
             try:
@@ -340,7 +340,7 @@ def batch_panel(photos, sid):
             except Exception as exc:
                 results.append((None, None, str(exc) or "Dosya işlenemedi"))
         progress.empty()
-        st.session_state["multi_result"] = (signature, results)
+        st.session_state["multi_result"] = (signature, results, archive_state)
     saved = st.session_state.get("multi_result")
     if not saved:
         return
@@ -348,6 +348,8 @@ def batch_panel(photos, sid):
         st.info("Dosyalar veya ölçümler değişti. Güncel sonuçlar için analizi tekrar başlatın.")
         return
     results = saved[1]
+    archive_state=saved[2] if DEPOT_READY and len(saved)>2 else None
+    review_ui.archive_status(photos,archive_state,read_image)
     step_label("02", "Toplu analiz sonuçları")
     rows, choices = [], {}
     for i, (photo, (_, value), (_, result, error)) in enumerate(zip(photos, jobs, results), 1):
@@ -376,12 +378,17 @@ def batch_panel(photos, sid):
     h, r, _ = results[idx]
     st.image(ImageOps.exif_transpose(Image.open(io.BytesIO(photo.getvalue()))),caption=photo.name,width=320)
     show_analysis(photo,token,w,h,r)
+    review_ui.review(photos,results,archive_state)
 
 
 if page.startswith('1'):
     if st.button('Yeni analiz / temizle'):
-        st.session_state['single_id']=st.session_state.get('single_id',0)+1;st.session_state.pop('single_result',None);st.session_state.pop('multi_result',None);st.rerun()
+        st.session_state['single_id']=st.session_state.get('single_id',0)+1;st.session_state.pop('single_result',None);st.session_state.pop('multi_result',None);st.session_state.pop('one_archive',None);st.rerun()
     sid=st.session_state.get('single_id',0)
+    if DEPOT_READY:
+        st.info("Analizi başlattığınızda tüm geçerli fotoğraflar Supabase özel arşivine yüklenir. Yalnız seçip doğruladığınız elemanlar bina hesabına eklenir.")
+    else:
+        st.caption("Ortak depo kapalı. Fotoğraflar Supabase’e kaydedilmiyor.")
     step_label('01','Görüntü ve ölçüm')
     source=st.radio("Fotoğraf kaynağı",["Dosya seç","Fotoğraf çek"],horizontal=True,key=f"source_{sid}")
     if source=="Dosya seç":
@@ -411,6 +418,8 @@ if page.startswith('1'):
                 st.download_button("Referans kartı • PDF",Path(__file__).with_name("CE491_ArUco_50mm.pdf").read_bytes(),"CE491_ArUco_50mm.pdf","application/pdf")
         if st.button("Hasarı analiz et",type="primary",disabled=img is None):
             st.session_state.pop("single_result",None)
+            if DEPOT_READY:
+                st.session_state["one_archive"]=(token,w,review_ui.archive([img],read_image))
             try:
                 data=img.getvalue()
                 h=read_image(data)
@@ -420,11 +429,15 @@ if page.startswith('1'):
                     r=analyze(data,width)
                 st.session_state["single_result"]=(token,w,h,r)
             except Exception as exc:st.error(f"Analiz tamamlanamadı. {exc}")
+        saved_one=st.session_state.get("one_archive")
+        archive_state=saved_one[2] if DEPOT_READY and img and saved_one and saved_one[:2]==(token,w) else None
+        review_ui.archive_status([img],archive_state,read_image)
         result=st.session_state.get("single_result")
         if img and result and result[:2]==(token,w):
             _,_,h,r=result
             step_label("02","Hasar analizi")
             show_analysis(img,token,w,h,r)
+            review_ui.review([img],[(h,r,None)],archive_state)
 elif page.startswith('3'):
     if DEPOT_READY:
         try:show_building()
